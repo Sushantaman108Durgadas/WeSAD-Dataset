@@ -1,0 +1,25 @@
+# Python environments and generated caches
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Raw WESAD participant data and derived physiological records
+S[0-9]*/
+**/*.pkl
+**/*.csv
+**/*.zip
+**/*.pdf
+**/*.joblib
+processed_features
+
+# Local generated models, reports, and feature outputs
+artifacts/
+output/
+trained_model/
+
+# Local secrets and editor state
+.env
+.env.*
+!.env.example
+.vscode/
