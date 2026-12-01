@@ -1,5 +1,147 @@
 # WearTwin WESAD pipeline
 
+## Native-rate stress/arousal research pipeline
+
+The reproducible pipeline in `src\` extracts physiological features from the
+original WESAD subject pickle files and evaluates subject-held-out models. It
+estimates **laboratory stress/arousal conditions only**. It does not estimate
+fatigue, heat strain, thermal risk, soldier readiness, or operational fitness.
+No result from WESAD alone validates those capabilities.
+
+The native acquisition rates in the official WESAD readme (`wesad_readme.pdf`)
+are represented explicitly in `src\data_loading.py`:
+
+| Stream | Sampling rate |
+|---|---:|
+| Chest ECG, respiration, EDA, EMG, temperature, ACC | 700 Hz |
+| Wrist BVP | 64 Hz |
+| Wrist ACC | 32 Hz |
+| Wrist EDA, temperature | 4 Hz |
+| WESAD labels | 700 Hz |
+
+Pickle streams are represented on elapsed-time axes derived from these native
+rates and aligned to the 700 Hz label clock; each window is sliced by elapsed
+time, not by sharing row indices across devices. The pickle format does not
+provide independent per-sensor wall-clock timestamps, so this alignment
+assumes the documented common recording origin. PTT is disabled unless the
+operator explicitly enables it. Native-rate samples are retained for
+filtering/feature extraction rather than upsampled to create artificial
+measurements.
+
+### Run commands
+
+Install the declared dependencies and extract the 60-second/30-second-step
+feature table:
+
+```powershell
+if (-not (Test-Path .\.venv\Scripts\python.exe)) { python -m venv .venv }
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+& .\.venv\Scripts\python.exe -m src.windowing --data-root . --config configs\default.yaml --output results\features.csv
+if ($LASTEXITCODE -ne 0) { throw "Feature extraction failed; fix that error before evaluating." }
+& .\.venv\Scripts\python.exe -m src.evaluate --input results\features.csv --config configs\default.yaml --output results
+if ($LASTEXITCODE -ne 0) { throw "Evaluation failed." }
+```
+
+The full evaluation requires the original pickle files for all 15 subjects
+S2-S17 excluding S12, arranged as `S2\S2.pkl`, `S3\S3.pkl`, and so on. They are
+not bundled in this repository. For the hardware-feasible configuration
+(ECG/RESP/PPG/TEMP/ACC only, with EDA disabled), use:
+
+```powershell
+& .\.venv\Scripts\python.exe -m src.windowing --data-root . --config configs\hardware.yaml --output results\hardware_features.csv
+if ($LASTEXITCODE -ne 0) { throw "Hardware feature extraction failed; fix that error before evaluating." }
+& .\.venv\Scripts\python.exe -m src.evaluate --input results\hardware_features.csv --config configs\hardware.yaml --output results\hardware
+if ($LASTEXITCODE -ne 0) { throw "Hardware evaluation failed." }
+```
+
+The default configuration evaluates four-class, stress-vs-non-stress, and
+three-class labels; majority, single-feature threshold, logistic regression,
+HistGradientBoosting, random forest, and a small MLP; and fused, single-device,
+sensor-removal, rolling-removal, temperature-removal, and hardware-feasible
+feature sets. Nested grouped inner folds select model hyperparameters; each
+outer fold holds out one whole subject. The final model refit on all available
+subjects is configured as Random Forest; its training fit is not the LOSO
+performance estimate. The shuffled-label sanity run is configured by
+`sanity_permutations`.
+
+### Train using only S9
+
+For a subject-specific model, extract only S9 and fit the configured final
+classifier. This does **not** run subject-independent evaluation or report
+performance metrics:
+
+```powershell
+& .\.venv\Scripts\python.exe -m src.windowing --data-root . --subjects S9 --config configs\default.yaml --output results\S9_features.csv
+if ($LASTEXITCODE -ne 0) { throw "S9 feature extraction failed." }
+
+& .\.venv\Scripts\python.exe -m src.evaluate --train-only --input results\S9_features.csv --config configs\default.yaml --output results\S9_model
+if ($LASTEXITCODE -ne 0) { throw "S9 model training failed." }
+```
+
+The model is saved as `results\S9_model\final_model.joblib`, with class counts
+and an explicit no-evaluation limitation report. A single participant can
+support a subject-specific training fit, but not a claim about performance on
+new people.
+
+### Test the S9 model on S2
+
+If you have the official `S2\S2.pkl` archive, extract both subjects using the
+same configuration, then evaluate the saved S9 model on S2 only:
+
+```powershell
+& .\.venv\Scripts\python.exe -m src.windowing --data-root . --subjects S9 S2 --config configs\default.yaml --output results\S9_S2_features.csv
+if ($LASTEXITCODE -ne 0) { throw "Feature extraction failed." }
+
+& .\.venv\Scripts\python.exe -m src.evaluate --input results\S9_S2_features.csv --config configs\default.yaml --test-model results\S9_model\final_model.joblib --test-subject S2 --output results\S9_to_S2_test
+if ($LASTEXITCODE -ne 0) { throw "External test failed." }
+```
+
+This mode loads the saved S9 artifact, verifies S2 was not among its training
+subjects, and uses S2 labels only to calculate test metrics. It writes metrics,
+per-window predictions, and a confusion matrix under `results\S9_to_S2_test`.
+This is a one-subject external check, not a population-level validation. The
+standard evaluation mode still requires all 15 subjects for nested LOSO.
+
+Results include per-subject metric CSVs, per-class recall, confusion-matrix
+CSVs/plots, summary metrics with t-based 95% confidence intervals over subjects,
+run logs, configuration and package versions, a markdown report, and a final
+serialized pipeline. The report states dataset limitations. Results must be
+interpreted as lab stress/arousal detection on 15 participants, not validated
+fatigue/thermal/readiness performance.
+
+For a concise Random Forest-only LOSO run on the fused four-class task, reuse
+the extracted feature table and run:
+
+```powershell
+& .\.venv\Scripts\python.exe -m src.evaluate --input results\loso_features.csv --config configs\loso_rf_concise.yaml --output results\loso_rf_concise
+if ($LASTEXITCODE -ne 0) { throw "Focused Random Forest LOSO failed." }
+```
+
+This uses outer leave-one-subject-out evaluation with Random Forest's fixed
+configured parameters and no inner tuning. It omits the other feature
+ablations and target tasks. The default configuration retains nested
+hyperparameter tuning for the full comparison.
+
+Feature switches and window options are in `configs\*.yaml`. Supported windows
+are 30, 60, and 120 seconds; the default is 60 seconds with a 30-second step and
+minimum 0.8 label purity. The default rolling feature uses only the prior
+window, is explicitly allowed to span condition boundaries, and is compared
+against the `no_rolling` ablation. It never uses the current/future window.
+`normalization: subject_baseline` enables baseline
+normalization fit only on baseline-label windows within the current training
+fold. Unseen held-out subjects remain unnormalized rather than using their
+labels or future observations. `normalization: none` is the reproducible
+default.
+
+Run the focused tests:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests
+```
+
+The historical exploratory scripts below remain available, but their results
+are separate from the native-rate nested-evaluation pipeline described above.
+
 This project builds reproducible wrist-sensor windows from the WESAD subject pickle files and trains a subject-wise state classifier. Sixty-second windows are the current default because they performed better than 10- and 30-second windows in the workspace's exploratory subject-wise comparison.
 
 ## Scientific scope

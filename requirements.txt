@@ -5,3 +5,4 @@ scikit-learn>=1.6
 joblib>=1.4
 matplotlib>=3.8
 pytest>=8.0
+PyYAML>=6.0

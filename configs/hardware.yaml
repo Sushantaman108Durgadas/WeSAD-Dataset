@@ -1,0 +1,35 @@
+seed: 42
+normalization: none
+
+features:
+  device: fused
+  window_seconds: 60
+  step_seconds: 30
+  purity: 0.8
+  use_eda: false
+  use_acc: true
+  use_temp: true
+  use_temp_slope: true
+  use_ptt: false
+  use_rolling: false
+  rolling_crosses_label_boundaries: false
+  max_beat_rejection_ratio: 0.25
+
+evaluation:
+  tasks:
+    - four_class
+    - stress_binary
+    - three_class
+  models:
+    - majority
+    - single_feature_threshold
+    - logistic
+    - hist_gradient_boosting
+    - random_forest
+    - mlp
+  feature_variants:
+    - hardware_feasible
+  final_feature_variant: hardware_feasible
+  final_task: four_class
+  final_model: logistic
+  sanity_permutations: 3

@@ -1,0 +1,42 @@
+seed: 42
+normalization: none
+
+features:
+  device: fused
+  window_seconds: 60
+  step_seconds: 30
+  purity: 0.8
+  use_eda: true
+  use_acc: true
+  use_temp: true
+  use_temp_slope: true
+  use_ptt: false
+  use_rolling: true
+  rolling_crosses_label_boundaries: true
+  max_beat_rejection_ratio: 0.25
+
+evaluation:
+  tasks:
+    - four_class
+    - stress_binary
+    - three_class
+  models:
+    - majority
+    - single_feature_threshold
+    - logistic
+    - hist_gradient_boosting
+    - random_forest
+    - mlp
+  feature_variants:
+    - fused
+    - no_rolling
+    - no_acc
+    - no_eda
+    - chest_only
+    - wrist_only
+    - hardware_feasible
+    - no_temp
+  final_feature_variant: fused
+  final_task: four_class
+  final_model: random_forest
+  sanity_permutations: 3
